@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>Taxi Fare Fraud Detection</title>
+  <link rel="preconnect" href="https://fonts.gstatic.com"/>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet"/>
+
+  <!-- Leaflet (map) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <style>
+    :root{
+      --bg: #eef3ff;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted:#64748b;
+      --primary:#2563eb;
+      --ok:#16a34a;
+      --bad:#ef4444;
+      --soft:#e2e8f0;
+    }
+    *{box-sizing:border-box}
+    body{
+      margin:0; padding:32px;
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, "Helvetica Neue", Arial, "Noto Sans", "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol";
+      background: linear-gradient(180deg,#f7faff, #eef3ff 40%, #e8eefc 100%);
+      color:var(--text);
+    }
+    .container{max-width: 1320px; margin:0 auto;}
+    h1{
+      text-align:center; margin:0 0 28px 0; font-size:40px; font-weight:800;
+      letter-spacing:.3px;
+      text-shadow: 0 2px 12px rgba(37,99,235,.25);
+    }
+    .row{display:grid; grid-template-columns: 1fr 1fr; gap:28px; margin-bottom:28px;}
+    .card{
+      background:var(--card); border-radius:16px; padding:20px 22px;
+      box-shadow: 0 10px 28px rgba(30,64,175,.10), 0 2px 8px rgba(15,23,42,.06);
+      border:1px solid #e8edf8;
+    }
+    .card h3{margin:6px 0 16px 0; font-size:16px;}
+    .grid-2{display:grid; grid-template-columns:1fr 1fr; gap:12px;}
+    label{font-size:12px; color:var(--muted)}
+    input[type="number"], input[type="text"]{
+      width:100%; padding:10px 12px; border-radius:10px; border:1px solid var(--soft);
+      outline:none; font-size:14px; background:#f8fafc;
+    }
+    input[type="file"]{font-size:13px}
+    button{
+      appearance:none; border:none; border-radius:999px; padding:10px 16px;
+      background:var(--primary); color:white; font-weight:600; cursor:pointer;
+      box-shadow: 0 6px 16px rgba(37,99,235,.25);
+    }
+    button.secondary{background:#0ea5e9}
+    .pill{display:inline-block; padding:4px 10px; border-radius:999px; font-size:12px; background:#f1f5f9; color:var(--muted); font-weight:600}
+    .pill.ok{background:#dcfce7; color:var(--ok)}
+    .pill.bad{background:#fee2e2; color:var(--bad)}
+    .muted{color:var(--muted)}
+    table{width:100%; border-collapse:collapse; margin-top:10px; font-size:13px}
+    th,td{padding:10px; border-bottom:1px solid #eef2f7; text-align:left}
+    th{font-size:12px; color:var(--muted); font-weight:700}
+    .footer-note{margin-top:20px; font-size:12px; color:var(--muted)}
+    .wide{grid-column: 1 / -1;}
+    .right{display:flex; gap:10px; align-items:center; justify-content:flex-end}
+    .result-line{margin-top:8px; font-size:14px}
+
+    /* Map container */
+    #map{
+      height: 320px;
+      border-radius: 12px;
+      border:1px solid #e8edf8;
+      box-shadow: 0 10px 28px rgba(30,64,175,.10), 0 2px 8px rgba(15,23,42,.06);
+    }
+    .clickable{cursor:pointer}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Taxi Fare Fraud Detection</h1>
+
+    <div class="row">
+      <!-- Single trip -->
+      <div class="card">
+        <h3>Single Trip Fraud Check</h3>
+
+        <div class="grid-2">
+          <div>
+            <label>Trip distance (km)</label>
+            <input id="sd" type="number" step="0.01" value="5.2"/>
+          </div>
+          <div>
+            <label>Trip duration (min)</label>
+            <input id="sm" type="number" step="1" value="14"/>
+          </div>
+
+          <div>
+            <label>Pickup hour (0–23)</label>
+            <input id="sh" type="number" min="0" max="23" value="9"/>
+          </div>
+          <div>
+            <label>Pickup day-of-week (0=Mon … 6=Sun)</label>
+            <input id="sw" type="number" min="0" max="6" value="2"/>
+          </div>
+
+          <div>
+            <label>Paid fare (currency)</label>
+            <input id="sf" type="number" step="0.01" placeholder="e.g., 12.50"/>
+          </div>
+        </div>
+
+        <div style="margin-top:12px; display:flex; gap:12px; align-items:center">
+          <button id="btnSingle">Predict</button>
+          <span id="singleResult" class="pill">score=—</span>
+          <span id="overPill" class="pill" style="display:none"></span>
+        </div>
+
+        <div id="fareBox" class="result-line muted"></div>
+      </div>
+
+      <!-- Batch CSV -->
+      <div class="card">
+        <div style="display:flex; align-items:center; justify-content:space-between">
+          <h3>Batch Trip Fraud Scoring</h3>
+          <div class="right">
+            <button class="secondary" id="btnDlSample">Download CSV</button>
+          </div>
+        </div>
+
+        <div style="display:flex; gap:10px; align-items:center; margin-bottom:8px;">
+          <input type="file" id="csv" accept=".csv"/>
+          <button id="btnCSV">Predict CSV</button>
+        </div>
+
+        <div class="muted" style="font-size:12px; margin-bottom:8px;">
+          Columns required: <code>trip_distance, trip_duration_min, pickup_hour, pickup_dayofweek</code>
+        </div>
+
+        <div style="max-height:260px; overflow:auto; border:1px solid #eef2f7; border-radius:10px;">
+          <table id="tblCSV">
+            <thead>
+              <tr>
+                <th>trip_distance</th><th>trip_duration_min</th><th>pickup_hour</th><th>pickup_dayofweek</th><th>score</th><th>label</th>
+              </tr>
+            </thead>
+            <tbody><tr><td colspan="6" class="muted">No rows</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- GPS Anomalies -->
+    <div class="row">
+      <div class="card wide">
+        <div style="display:flex; align-items:center; justify-content:space-between">
+          <h3>GPS Route Anomaly Detector</h3>
+          <div class="right">
+            <button class="secondary" id="btnDlGPS">Download GPS CSV</button>
+          </div>
+        </div>
+
+        <div class="muted" style="font-size:12px; margin-bottom:8px;">
+          Columns required: <code>trip_distance_km, pickup_hour, pickup_dayofweek</code>
+          &nbsp; (Optional for map preview: <code>pickup_lat, pickup_lon, dropoff_lat, dropoff_lon</code> or <code>polyline</code>)
+        </div>
+
+        <div style="display:flex; gap:10px; align-items:center; margin-bottom:8px;">
+          <input type="file" id="gpscsv" accept=".csv"/>
+          <button id="btnGPS">Predict GPS CSV</button>
+        </div>
+
+        <div style="max-height:300px; overflow:auto; border:1px solid #eef2f7; border-radius:10px;">
+          <table id="tblGPS">
+            <thead>
+              <tr>
+                <th>trip_distance_km</th><th>pickup_hour</th><th>pickup_dayofweek</th><th>score</th><th>label</th>
+              </tr>
+            </thead>
+            <tbody><tr><td colspan="5" class="muted">No rows</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- Map Preview -->
+    <div class="row">
+      <div class="card wide">
+        <h3>Route preview</h3>
+        <div id="map"></div>
+      </div>
+    </div>
+
+    <div class="footer-note">
+      Tip: Use “Download CSV” buttons to grab correctly shaped sample files.
+    </div>
+  </div>
+
+  <script>
+    // Helpers
+    const $ = (q)=>document.querySelector(q);
+    const fmt = (x, d=4)=> (x===null || x===undefined || Number.isNaN(x)) ? "—" : Number(x).toFixed(d);
+    const pill = (label)=> label === 'fraud' || label === 'anomaly'
+      ? `<span class="pill bad">${label}</span>`
+      : `<span class="pill ok">${label}</span>`;
+
+    // Map
+    let map, layerGroup;
+    function initMap() {
+      map = L.map('map').setView([6.9271, 79.8612], 12); // default center (Colombo)
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19, attribution: '&copy; OpenStreetMap'
+      }).addTo(map);
+      layerGroup = L.layerGroup().addTo(map);
+    }
+    function showRoute({ pickup_lat, pickup_lon, dropoff_lat, dropoff_lon, polyline }) {
+      if (!map) return;
+      layerGroup.clearLayers();
+
+      // If you later add encoded polylines, decode & draw here
+      if (polyline) {
+        // add your decoder here if needed
+        return;
+      }
+      const has4 = [pickup_lat, pickup_lon, dropoff_lat, dropoff_lon]
+        .every(v => v !== undefined && v !== null && v !== "" && !Number.isNaN(v));
+      if (has4) {
+        const a = L.marker([+pickup_lat, +pickup_lon], {title:'pickup'}).addTo(layerGroup);
+        const b = L.marker([+dropoff_lat, +dropoff_lon], {title:'dropoff'}).addTo(layerGroup);
+        const line = L.polyline([[+pickup_lat, +pickup_lon],[+dropoff_lat, +dropoff_lon]], {weight:4}).addTo(layerGroup);
+        map.fitBounds(line.getBounds(), {padding:[20,20]});
+      }
+    }
+    document.addEventListener('DOMContentLoaded', initMap);
+
+    // Single prediction
+    $("#btnSingle").addEventListener("click", async ()=>{
+      const payload = {
+        trip_distance: $("#sd").value,
+        trip_duration_min: $("#sm").value,
+        pickup_hour: $("#sh").value,
+        pickup_dayofweek: $("#sw").value,
+        paid_fare: $("#sf").value
+      };
+
+      const r = await fetch("/predict", {
+        method:"POST",
+        headers: {"Content-Type":"application/json"},
+        body: JSON.stringify(payload)
+      });
+      const j = await r.json();
+
+      if(j.error){
+        $("#singleResult").className = "pill";
+        $("#singleResult").innerText = "error";
+        $("#fareBox").innerText = j.error;
+        $("#overPill").style.display = "none";
+        return;
+      }
+
+      $("#singleResult").className = "pill " + (j.label==="fraud" ? "bad" : "ok");
+      $("#singleResult").innerText = `score=${fmt(j.score,4)} · ${j.label}`;
+
+      // Fare text + overcharge pill
+      let fareText = `Expected fare ≈ ${fmt(j.expected_fare,2)}`;
+      const op = $("#overPill");
+      op.style.display = "none";
+      if(j.paid_fare !== null && j.paid_fare !== undefined){
+        fareText += `, Paid = ${fmt(j.paid_fare,2)}`;
+        if(j.overcharge_pct !== null && j.overcharge_pct !== undefined){
+          const sign = j.overcharge_pct >= 0 ? "+" : "";
+          fareText += `, Overcharge = ${sign}${fmt(j.overcharge_pct,2)}%`;
+          op.textContent = (j.overcharge_pct >= 0 ? "+" : "") + fmt(j.overcharge_pct,2) + "%";
+          op.className = "pill " + (j.overcharge_pct > 10 ? "bad" : "ok");
+          op.style.display = "inline-block";
+        }
+      }
+      $("#fareBox").innerText = fareText;
+    });
+
+    // Render table rows (generic) + attach route data if present
+    function renderTable(tbody, rows, cols){
+      tbody.innerHTML = "";
+      if(!rows || rows.length===0){
+        tbody.innerHTML = `<tr><td colspan="${cols.length}" class="muted">No rows</td></tr>`;
+        return;
+      }
+      for(const r of rows){
+        const tr = document.createElement("tr");
+
+        // If route fields exist, mark row clickable + store in dataset
+        const hasRoute = ("pickup_lat" in r && "pickup_lon" in r && "dropoff_lat" in r && "dropoff_lon" in r) || ("polyline" in r);
+        if (hasRoute) {
+          tr.classList.add("clickable");
+          ["pickup_lat","pickup_lon","dropoff_lat","dropoff_lon","polyline"].forEach(k=>{
+            if (r[k] !== undefined && r[k] !== null) tr.dataset[k] = r[k];
+          });
+          tr.title = "Click to preview route on map";
+        }
+
+        for (const c of cols){
+          const td = document.createElement("td");
+          if(c==="label"){ td.innerHTML = pill(r[c]); }
+          else if(c==="score"){ td.textContent = fmt(r[c],4); }
+          else { td.textContent = r[c] ?? ""; }
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
+    }
+
+    // Batch Fraud CSV
+    $("#btnCSV").addEventListener("click", async ()=>{
+      const f = $("#csv").files[0];
+      if(!f) return alert("Choose a CSV first.");
+
+      const fd = new FormData();
+      fd.append("file", f);
+      const r = await fetch("/predict_csv", {method:"POST", body:fd});
+      const j = await r.json();
+
+      if(j.error){ alert(j.error); return; }
+
+      const cols = ["trip_distance","trip_duration_min","pickup_hour","pickup_dayofweek","score","label"];
+      renderTable($("#tblCSV tbody"), j.preview, cols);
+    });
+    $("#btnDlSample").addEventListener("click", ()=>{
+      window.location.href = "/download_sample_csv";
+    });
+
+    // GPS CSV
+    $("#btnGPS").addEventListener("click", async ()=>{
+      const f = $("#gpscsv").files[0];
+      if(!f) return alert("Choose a CSV first.");
+
+      const fd = new FormData();
+      fd.append("file", f);
+      const r = await fetch("/gps_predict_csv", {method:"POST", body:fd});
+      const j = await r.json();
+
+      if(j.error){ alert(j.error); return; }
+
+      const cols = ["trip_distance_km","pickup_hour","pickup_dayofweek","score","label"];
+      renderTable($("#tblGPS tbody"), j.preview, cols);
+    });
+    $("#btnDlGPS").addEventListener("click", ()=>{
+      window.location.href = "/download_sample_gps";
+    });
+
+    // Row click -> preview on map (both tables)
+    function wireRowClicks(tbodySel){
+      const tb = document.querySelector(tbodySel);
+      tb.addEventListener("click", (e)=>{
+        const tr = e.target.closest("tr");
+        if (!tr || !tr.classList.contains("clickable")) return;
+        const d = tr.dataset;
+        showRoute({
+          pickup_lat: parseFloat(d.pickup_lat),
+          pickup_lon: parseFloat(d.pickup_lon),
+          dropoff_lat: parseFloat(d.dropoff_lat),
+          dropoff_lon: parseFloat(d.dropoff_lon),
+          polyline: d.polyline
+        });
+      });
+    }
+    wireRowClicks("#tblCSV tbody");
+    wireRowClicks("#tblGPS tbody");
+  </script>
+</body>
+</html>
